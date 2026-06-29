@@ -1,0 +1,298 @@
+<script>
+let STATE = {
+  user: null,
+  data: null,
+  activeTab: 'dashboard'
+};
+
+const TITLES = {
+  dashboard: ['Tổng quan', 'Theo dõi doanh thu, lead, hoa hồng và rủi ro.'],
+  lead: ['Tạo lead', 'Ghi nhận khách hàng do CTV/Đại lý giới thiệu.'],
+  order: ['Tạo đơn hàng', 'Ghi nhận doanh thu, chi nhánh, CTV và hoa hồng.'],
+  customers: ['Khách hàng', 'Danh sách lead/khách hàng trong phạm vi phân quyền.'],
+  orders: ['Đơn hàng', 'Dữ liệu doanh thu phát sinh theo CTV và chi nhánh.'],
+  commissions: ['Hoa hồng', 'Theo dõi trạng thái giữ, duyệt, từ chối và chi trả.'],
+  payouts: ['Đối soát / Payout', 'Yêu cầu và duyệt chi trả hoa hồng.'],
+  ctv: ['CTV / Đại lý', 'Quản lý tài khoản, cấp bậc và mã giới thiệu.'],
+  pricebook: ['Trung tâm tư vấn bán hàng', 'Tra cứu gói dịch vụ để tư vấn và tạo đơn nhanh.'],
+  benefits: ['Phúc lợi CTV', 'Ghi nhận Cơm Trưa Đồng Hành 10K và các quyền lợi khác.']
+};
+
+function $(id) { return document.getElementById(id); }
+function money(v) { return Number(v || 0).toLocaleString('vi-VN') + ' đ'; }
+function pct(v) { return Math.round(Number(v || 0) * 10000) / 100 + '%'; }
+function esc(v) { return String(v == null ? '' : v).replace(/[&<>'"]/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#039;','"':'&quot;'}[s])); }
+function msg(id, text, ok=true) { const el = $(id); if (!el) return; el.textContent = text || ''; el.className = 'msg ' + (ok ? 'ok' : 'err'); }
+function call(name, args, onSuccess, onFailure) {
+  google.script.run
+    .withSuccessHandler(res => {
+      if (res && res.ok === false) {
+        if (onFailure) onFailure(res); else alert(res.message || 'Không thực hiện được.');
+        return;
+      }
+      onSuccess && onSuccess(res);
+    })
+    .withFailureHandler(err => {
+      const m = err && err.message ? err.message : String(err);
+      if (onFailure) onFailure({ ok:false, message:m }); else alert(m);
+    })[name].apply(null, args || []);
+}
+
+function setupSystem() {
+  msg('loginMsg', 'Đang khởi tạo...', true);
+  call('setupSystem', [], res => msg('loginMsg', res.message, true), res => msg('loginMsg', res.message, false));
+}
+
+function login() {
+  const username = $('loginUsername').value;
+  const password = $('loginPassword').value;
+  msg('loginMsg', 'Đang đăng nhập...', true);
+  call('authenticate', [username, password], res => {
+    STATE.user = res.user;
+    $('loginView').classList.add('hidden');
+    $('mainView').classList.remove('hidden');
+    $('currentUserText').textContent = `${STATE.user.FullName} · ${STATE.user.Role} · ${STATE.user.ReferralCode}`;
+    loadData();
+  }, res => msg('loginMsg', res.message, false));
+}
+
+function logout() {
+  STATE = { user: null, data: null, activeTab: 'dashboard' };
+  $('mainView').classList.add('hidden');
+  $('loginView').classList.remove('hidden');
+}
+
+function loadData() {
+  call('getAppData', [STATE.user], res => {
+    STATE.data = res;
+    renderAll();
+  });
+}
+
+function renderAll() {
+  fillSelects();
+  renderDashboard();
+  renderCustomers();
+  renderOrders();
+  renderCommissions();
+  renderPayouts();
+  renderUsers();
+  renderPricebook();
+  renderBenefits();
+}
+
+function switchTab(tab) {
+  STATE.activeTab = tab;
+  document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+  document.querySelectorAll('.nav').forEach(x => x.classList.remove('active'));
+  $('tab-' + tab).classList.add('active');
+  document.querySelector(`.nav[data-tab="${tab}"]`).classList.add('active');
+  $('pageTitle').textContent = TITLES[tab][0];
+  $('pageSubtitle').textContent = TITLES[tab][1];
+}
+
+function fillSelects() {
+  const d = STATE.data;
+  const branchOptions = d.branches.map(b => `<option value="${esc(b.BranchID)}">${esc(b.BranchName)}</option>`).join('');
+  ['leadBranch', 'orderBranch', 'newBranch'].forEach(id => $(id).innerHTML = `<option value="">-- Chọn --</option>` + branchOptions);
+
+  const ctvUsers = d.users.filter(u => ['CTV','TEST','LEADER'].includes(u.Role));
+  const ctvOptions = ctvUsers.map(u => `<option value="${esc(u.UserID)}">${esc(u.FullName)} · ${esc(u.ReferralCode)}</option>`).join('');
+  ['leadCtv', 'orderCtv', 'benefitUser'].forEach(id => $(id).innerHTML = ctvOptions);
+
+  const leaders = d.users.filter(u => u.Role === 'LEADER' || u.Role === 'ADMIN');
+  $('newParent').innerHTML = `<option value="">-- Không chọn --</option>` + leaders.map(u => `<option value="${esc(u.UserID)}">${esc(u.FullName)} · ${esc(u.Role)}</option>`).join('');
+
+  $('orderCustomer').innerHTML = d.customers.map(c => `<option value="${esc(c.CustomerID)}">${esc(c.FullName)} · ${esc(c.Phone)}</option>`).join('');
+  $('orderProduct').innerHTML = d.products.map(p => `<option value="${esc(p.ProductID)}" data-price="${esc(p.ListedPrice)}">${esc(p.ProductName)} · ${money(p.ListedPrice)}</option>`).join('');
+  if (!$('benefitMonth').value) $('benefitMonth').value = new Date().toISOString().slice(0,7);
+  fillProductPrice();
+}
+
+function renderDashboard() {
+  const db = STATE.data.dashboard || {};
+  const cards = [
+    ['Khách hàng/Lead', db.totalCustomers, 'Tệp do CTV/Đại lý giới thiệu'],
+    ['CTV/Đại lý', db.totalCtv, 'Tài khoản đang quản lý'],
+    ['Doanh thu hôm nay', money(db.todayRevenue), 'Doanh thu đã ghi nhận'],
+    ['Doanh thu tháng', money(db.monthRevenue), 'So với KPI TTKD có thể đối chiếu trong SETTINGS'],
+    ['Hoa hồng chờ duyệt', money(db.pendingCommission), 'Pending/Risk hold'],
+    ['Hoa hồng đã duyệt', money(db.approvedCommission), 'Sẵn sàng payout'],
+    ['Hoa hồng đã chi', money(db.paidCommission), 'Đã thanh toán'],
+    ['Cảnh báo rủi ro', db.riskCount, 'Trùng SĐT/tự giới thiệu/chiết khấu cao']
+  ];
+  $('dashboardCards').innerHTML = cards.map(c => `<div class="card"><div class="label">${esc(c[0])}</div><div class="value">${esc(c[1])}</div><div class="note">${esc(c[2])}</div></div>`).join('');
+  renderRank('branchRevenue', db.branchRevenue, STATE.data.branches.reduce((m,b)=>{m[b.BranchID]=b.BranchName;return m;},{}));
+  renderRank('ctvRevenue', db.ctvRevenue, STATE.data.users.reduce((m,u)=>{m[u.UserID]=u.FullName;return m;},{}));
+}
+
+function renderRank(id, obj, names) {
+  const rows = Object.keys(obj || {}).sort((a,b)=>obj[b]-obj[a]).slice(0,10);
+  $(id).innerHTML = rows.length ? rows.map(k => `<div class="rank-row"><span>${esc(names[k] || k)}</span><strong>${money(obj[k])}</strong></div>`).join('') : '<p class="muted">Chưa có dữ liệu.</p>';
+}
+
+function renderCustomers() {
+  table('customersTable', STATE.data.customers, [
+    ['FullName','Khách hàng'], ['Phone','SĐT'], ['Source','Nguồn'], ['CTVName','CTV'], ['BranchName','Chi nhánh'], ['Status','Trạng thái'], ['Notes','Ghi chú'], ['CreatedAt','Ngày tạo']
+  ]);
+}
+
+function renderOrders() {
+  table('ordersTable', STATE.data.orders, [
+    ['OrderDate','Ngày'], ['CustomerName','Khách hàng'], ['ProductName','Sản phẩm'], ['BranchName','Chi nhánh'], ['CTVName','CTV'], ['GrossAmount','Giá', money], ['DiscountAmount','CK', money], ['NetRevenue','Doanh thu', money], ['PaymentStatus','Thanh toán'], ['OrderStatus','Trạng thái']
+  ]);
+}
+
+function renderCommissions() {
+  const canApprove = ['ADMIN','LEADER'].includes(STATE.user.Role);
+  table('commissionsTable', STATE.data.commissions, [
+    ['OrderID','Đơn hàng'], ['CTVName','CTV'], ['BranchName','Chi nhánh'], ['NetRevenue','Doanh thu', money], ['TotalRate','Tỷ lệ', pct], ['CommissionAmount','Hoa hồng', money], ['BranchSupportAmount','CN 3%', money], ['Status','Trạng thái'], ['RiskFlag','Cảnh báo'], ['HoldUntil','Giữ đến'], ['CommissionID','Thao tác', v => canApprove ? `<div class="inline-actions"><button onclick="approveCommission('${esc(v)}')">Duyệt</button><button onclick="rejectCommissionPrompt('${esc(v)}')">Từ chối</button></div>` : '']
+  ], true);
+}
+
+function renderPayouts() {
+  const canApprove = STATE.user.Role === 'ADMIN';
+  table('payoutsTable', STATE.data.payouts, [
+    ['RequestDate','Ngày yêu cầu'], ['UserName','Người nhận'], ['AmountRequested','Yêu cầu', money], ['AmountApproved','Đã duyệt', money], ['Method','PT'], ['Status','Trạng thái'], ['AccountInfo','Thông tin'], ['PayoutID','Thao tác', v => canApprove ? `<button onclick="approvePayout('${esc(v)}')">Duyệt chi</button>` : '']
+  ], true);
+}
+
+function renderUsers() {
+  table('usersTable', STATE.data.users, [
+    ['Username','Username'], ['FullName','Họ tên'], ['Role','Vai trò'], ['ReferralCode','Mã giới thiệu'], ['Phone','SĐT'], ['Level','Cấp'], ['Status','Trạng thái'], ['BranchID','CN']
+  ]);
+}
+
+function renderBenefits() {
+  table('benefitsTable', STATE.data.benefits, [
+    ['CreatedAt','Ngày'], ['UserID','CTV'], ['BenefitType','Phúc lợi'], ['Month','Tháng'], ['QuantityUsed','Số lượt'], ['MaxQuantity','Định mức'], ['UnitSubsidy','Giá áp dụng', money], ['Status','Trạng thái'], ['Notes','Ghi chú']
+  ]);
+}
+
+function renderPricebook() {
+  $('pricebookCards').innerHTML = STATE.data.products.map(p => `
+    <div class="price-card">
+      <h4>${esc(p.ProductName)}</h4>
+      <div class="meta">${esc(p.Category)} · ${esc(p.Duration)}</div>
+      <div class="price">${money(p.ListedPrice)}</div>
+      <p class="meta">${esc(p.Notes || '')}</p>
+      <div class="inline-actions">
+        <button onclick="copyAdvice('${esc(p.ProductName)}', '${esc(p.Duration)}', '${esc(p.ListedPrice)}')">Copy tư vấn</button>
+        <button onclick="selectProductForOrder('${esc(p.ProductID)}')">Tạo đơn</button>
+      </div>
+    </div>`).join('');
+}
+
+function table(targetId, rows, cols, raw=false) {
+  if (!rows || !rows.length) { $(targetId).innerHTML = '<p class="muted">Chưa có dữ liệu.</p>'; return; }
+  const head = cols.map(c => `<th>${esc(c[1])}</th>`).join('');
+  const body = rows.map(r => `<tr>${cols.map(c => {
+    let val = r[c[0]];
+    if (typeof c[2] === 'function') val = c[2](val, r);
+    else if (['Status','OrderStatus','PaymentStatus'].includes(c[0])) val = `<span class="status ${esc(val)}">${esc(val)}</span>`;
+    else val = esc(val);
+    return `<td>${raw ? val : val}</td>`;
+  }).join('')}</tr>`).join('');
+  $(targetId).innerHTML = `<div class="table-wrap"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+}
+
+function fillProductPrice() {
+  const opt = $('orderProduct').selectedOptions[0];
+  if (opt) $('orderGross').value = opt.dataset.price || 0;
+}
+
+function createLead() {
+  const payload = {
+    FullName: $('leadFullName').value,
+    Phone: $('leadPhone').value,
+    Email: $('leadEmail').value,
+    Source: $('leadSource').value,
+    AssignedCTV: $('leadCtv').value,
+    BranchID: $('leadBranch').value,
+    Notes: $('leadNotes').value
+  };
+  msg('leadMsg', 'Đang lưu...', true);
+  call('createCustomer', [payload, STATE.user], res => { msg('leadMsg', res.message, true); clearLeadForm(); loadData(); }, res => msg('leadMsg', res.message, false));
+}
+
+function clearLeadForm() {
+  ['leadFullName','leadPhone','leadEmail','leadNotes'].forEach(id => $(id).value = '');
+}
+
+function createOrder() {
+  const payload = {
+    CustomerID: $('orderCustomer').value,
+    ProductID: $('orderProduct').value,
+    BranchID: $('orderBranch').value,
+    CTVUserID: $('orderCtv').value,
+    GrossAmount: $('orderGross').value,
+    DiscountAmount: $('orderDiscount').value,
+    PaymentStatus: $('orderPayment').value,
+    OrderStatus: $('orderStatus').value,
+    Notes: $('orderNotes').value
+  };
+  msg('orderMsg', 'Đang tạo đơn...', true);
+  call('createOrder', [payload, STATE.user], res => { msg('orderMsg', res.message, true); loadData(); }, res => msg('orderMsg', res.message, false));
+}
+
+function createUser() {
+  const payload = {
+    Username: $('newUsername').value,
+    FullName: $('newFullName').value,
+    Phone: $('newPhone').value,
+    Email: $('newEmail').value,
+    Role: $('newRole').value,
+    ParentUserID: $('newParent').value,
+    BranchID: $('newBranch').value,
+    Level: $('newLevel').value,
+    Password: $('newPassword').value
+  };
+  msg('userMsg', 'Đang tạo tài khoản...', true);
+  call('createUser', [payload, STATE.user], res => { msg('userMsg', res.message, true); loadData(); }, res => msg('userMsg', res.message, false));
+}
+
+function approveCommission(id) {
+  if (!confirm('Duyệt hoa hồng này?')) return;
+  call('approveCommission', [id, STATE.user], res => { alert(res.message); loadData(); });
+}
+
+function rejectCommissionPrompt(id) {
+  const notes = prompt('Lý do từ chối hoa hồng:', 'Không đủ điều kiện đối soát');
+  if (!notes) return;
+  call('rejectCommission', [{ CommissionID: id, Notes: notes }, STATE.user], res => { alert(res.message); loadData(); });
+}
+
+function createPayout() {
+  const payload = {
+    AmountRequested: $('payoutAmount').value,
+    Method: $('payoutMethod').value,
+    AccountInfo: $('payoutAccount').value,
+    Notes: $('payoutNotes').value
+  };
+  msg('payoutMsg', 'Đang gửi yêu cầu...', true);
+  call('createPayoutRequest', [payload, STATE.user], res => { msg('payoutMsg', res.message, true); loadData(); }, res => msg('payoutMsg', res.message, false));
+}
+
+function approvePayout(id) {
+  if (!confirm('Duyệt và ghi nhận chi trả yêu cầu này?')) return;
+  call('approvePayout', [id, STATE.user], res => { alert(res.message); loadData(); });
+}
+
+function recordBenefit() {
+  const payload = { UserID: $('benefitUser').value, Month: $('benefitMonth').value, Notes: $('benefitNotes').value };
+  msg('benefitMsg', 'Đang ghi nhận...', true);
+  call('recordBenefitUsage', [payload, STATE.user], res => { msg('benefitMsg', res.message, true); loadData(); }, res => msg('benefitMsg', res.message, false));
+}
+
+function copyAdvice(name, duration, price) {
+  const text = `Em gửi anh/chị gói ${name} của Sen Tài Thu, thời lượng ${duration}, giá niêm yết ${money(price)}. Gói này phù hợp để trải nghiệm trị liệu, phục hồi đau mỏi và có thể nâng cấp lên thẻ/liệu trình nếu anh/chị cần chăm sóc định kỳ.`;
+  navigator.clipboard && navigator.clipboard.writeText(text);
+  alert('Đã copy nội dung tư vấn.');
+}
+
+function selectProductForOrder(productId) {
+  switchTab('order');
+  $('orderProduct').value = productId;
+  fillProductPrice();
+}
+</script>

@@ -1,0 +1,14 @@
+{
+  "name": "sen-tai-thu-ctv-affiliate",
+  "version": "1.0.0",
+  "description": "Sen Tai Thu Agent/CTV/Affiliate management system using Google Apps Script and Google Sheets.",
+  "scripts": {
+    "push": "clasp push",
+    "pull": "clasp pull",
+    "open": "clasp open",
+    "deploy": "clasp deploy"
+  },
+  "devDependencies": {
+    "@google/clasp": "latest"
+  }
+}

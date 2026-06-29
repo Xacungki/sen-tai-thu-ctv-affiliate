@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <base target="_top">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sen Tài Thu - Agent Ecosystem</title>
+  <?!= include('Styles'); ?>
+</head>
+<body>
+  <div id="app">
+    <section id="loginView" class="login-shell">
+      <div class="login-card">
+        <div class="brand-block">
+          <div class="brand-mark">STT</div>
+          <div>
+            <h1>Sen Tài Thu</h1>
+            <p>Hệ thống Đại lý / Cộng tác viên</p>
+          </div>
+        </div>
+
+        <div class="notice">
+          <strong>Tài khoản mặc định</strong><br>
+          Admin / 123456 · Leader / 123456 · CTV / 123456 · Test / 123456
+        </div>
+
+        <label>Tên đăng nhập</label>
+        <input id="loginUsername" value="Admin" autocomplete="username">
+        <label>Mật khẩu</label>
+        <input id="loginPassword" type="password" value="123456" autocomplete="current-password">
+        <button class="primary" onclick="login()">Đăng nhập</button>
+        <button class="ghost" onclick="setupSystem()">Khởi tạo dữ liệu lần đầu</button>
+        <div id="loginMsg" class="msg"></div>
+      </div>
+    </section>
+
+    <section id="mainView" class="main-shell hidden">
+      <aside class="sidebar">
+        <div class="side-brand">
+          <div class="brand-mark small">STT</div>
+          <div>
+            <strong>Sen Tài Thu</strong>
+            <span>Agent Ecosystem</span>
+          </div>
+        </div>
+        <nav>
+          <button class="nav active" data-tab="dashboard" onclick="switchTab('dashboard')">Tổng quan</button>
+          <button class="nav" data-tab="lead" onclick="switchTab('lead')">Tạo lead</button>
+          <button class="nav" data-tab="order" onclick="switchTab('order')">Tạo đơn hàng</button>
+          <button class="nav" data-tab="customers" onclick="switchTab('customers')">Khách hàng</button>
+          <button class="nav" data-tab="orders" onclick="switchTab('orders')">Đơn hàng</button>
+          <button class="nav" data-tab="commissions" onclick="switchTab('commissions')">Hoa hồng</button>
+          <button class="nav" data-tab="payouts" onclick="switchTab('payouts')">Đối soát / Payout</button>
+          <button class="nav" data-tab="ctv" onclick="switchTab('ctv')">CTV / Đại lý</button>
+          <button class="nav" data-tab="pricebook" onclick="switchTab('pricebook')">Trung tâm tư vấn</button>
+          <button class="nav" data-tab="benefits" onclick="switchTab('benefits')">Phúc lợi CTV</button>
+        </nav>
+      </aside>
+
+      <main class="content">
+        <header class="topbar">
+          <div>
+            <h2 id="pageTitle">Tổng quan</h2>
+            <p id="pageSubtitle">Theo dõi doanh thu, lead, hoa hồng và rủi ro.</p>
+          </div>
+          <div class="user-box">
+            <span id="currentUserText"></span>
+            <button class="ghost compact" onclick="logout()">Đăng xuất</button>
+          </div>
+        </header>
+
+        <section id="tab-dashboard" class="tab active">
+          <div class="cards" id="dashboardCards"></div>
+          <div class="grid two">
+            <div class="panel">
+              <h3>Doanh thu theo chi nhánh</h3>
+              <div id="branchRevenue" class="rank-list"></div>
+            </div>
+            <div class="panel">
+              <h3>Doanh thu theo CTV</h3>
+              <div id="ctvRevenue" class="rank-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <section id="tab-lead" class="tab">
+          <div class="panel form-panel">
+            <h3>Tạo lead/khách hàng mới</h3>
+            <div class="form-grid">
+              <label>Họ tên<input id="leadFullName" placeholder="Nguyễn Văn A"></label>
+              <label>Số điện thoại<input id="leadPhone" placeholder="09..."></label>
+              <label>Email<input id="leadEmail" placeholder="email nếu có"></label>
+              <label>Nguồn<select id="leadSource"><option>CTV/Đại lý</option><option>Facebook</option><option>Zalo</option><option>Khách cũ giới thiệu</option><option>Offline</option></select></label>
+              <label>CTV/Đại lý<select id="leadCtv"></select></label>
+              <label>Chi nhánh quan tâm<select id="leadBranch"></select></label>
+              <label class="wide">Ghi chú<textarea id="leadNotes" placeholder="Nhu cầu, tình trạng đau mỏi, thời gian muốn đi..."></textarea></label>
+            </div>
+            <button class="primary" onclick="createLead()">Lưu lead</button>
+            <div id="leadMsg" class="msg"></div>
+          </div>
+        </section>
+
+        <section id="tab-order" class="tab">
+          <div class="panel form-panel">
+            <h3>Tạo đơn hàng / ghi nhận doanh thu</h3>
+            <div class="form-grid">
+              <label>Khách hàng<select id="orderCustomer"></select></label>
+              <label>Sản phẩm / dịch vụ<select id="orderProduct" onchange="fillProductPrice()"></select></label>
+              <label>Chi nhánh phát sinh<select id="orderBranch"></select></label>
+              <label>CTV hưởng hoa hồng<select id="orderCtv"></select></label>
+              <label>Giá niêm yết<input id="orderGross" type="number"></label>
+              <label>Chiết khấu<input id="orderDiscount" type="number" value="0"></label>
+              <label>Thanh toán<select id="orderPayment"><option value="PAID">Đã thanh toán</option><option value="UNPAID">Chưa thanh toán</option></select></label>
+              <label>Trạng thái<select id="orderStatus"><option value="VALID">Hợp lệ</option><option value="PENDING">Chờ xác nhận</option><option value="CANCELLED">Hủy</option></select></label>
+              <label class="wide">Ghi chú<textarea id="orderNotes"></textarea></label>
+            </div>
+            <button class="primary" onclick="createOrder()">Tạo đơn hàng</button>
+            <div id="orderMsg" class="msg"></div>
+          </div>
+        </section>
+
+        <section id="tab-customers" class="tab">
+          <div class="panel"><h3>Danh sách khách hàng</h3><div id="customersTable"></div></div>
+        </section>
+
+        <section id="tab-orders" class="tab">
+          <div class="panel"><h3>Danh sách đơn hàng</h3><div id="ordersTable"></div></div>
+        </section>
+
+        <section id="tab-commissions" class="tab">
+          <div class="panel"><h3>Hoa hồng</h3><div id="commissionsTable"></div></div>
+        </section>
+
+        <section id="tab-payouts" class="tab">
+          <div class="grid two">
+            <div class="panel form-panel">
+              <h3>Tạo yêu cầu chi trả</h3>
+              <p class="muted">Chỉ tạo được trong phạm vi số dư hoa hồng đã duyệt.</p>
+              <div class="form-grid one">
+                <label>Số tiền yêu cầu<input id="payoutAmount" type="number"></label>
+                <label>Phương thức<select id="payoutMethod"><option value="BANK">Chuyển khoản</option><option value="CASH">Tiền mặt</option></select></label>
+                <label>Thông tin nhận tiền<textarea id="payoutAccount" placeholder="Ngân hàng - STK - Chủ TK"></textarea></label>
+                <label>Ghi chú<textarea id="payoutNotes"></textarea></label>
+              </div>
+              <button class="primary" onclick="createPayout()">Gửi yêu cầu</button>
+              <div id="payoutMsg" class="msg"></div>
+            </div>
+            <div class="panel"><h3>Danh sách payout</h3><div id="payoutsTable"></div></div>
+          </div>
+        </section>
+
+        <section id="tab-ctv" class="tab">
+          <div class="grid two">
+            <div class="panel form-panel">
+              <h3>Tạo CTV/Đại lý</h3>
+              <div class="form-grid one">
+                <label>Username<input id="newUsername"></label>
+                <label>Họ tên<input id="newFullName"></label>
+                <label>SĐT<input id="newPhone"></label>
+                <label>Email<input id="newEmail"></label>
+                <label>Vai trò<select id="newRole"><option value="CTV">CTV</option><option value="LEADER">LEADER</option></select></label>
+                <label>Leader quản lý<select id="newParent"></select></label>
+                <label>Chi nhánh mặc định<select id="newBranch"></select></label>
+                <label>Cấp bậc<select id="newLevel"><option>Mới</option><option>Bạc</option><option>Vàng</option><option>Kim Cương</option></select></label>
+                <label>Mật khẩu<input id="newPassword" value="123456"></label>
+              </div>
+              <button class="primary" onclick="createUser()">Tạo tài khoản</button>
+              <div id="userMsg" class="msg"></div>
+            </div>
+            <div class="panel"><h3>Danh sách CTV/Đại lý</h3><div id="usersTable"></div></div>
+          </div>
+        </section>
+
+        <section id="tab-pricebook" class="tab">
+          <div class="panel">
+            <h3>Trung tâm tư vấn bán hàng</h3>
+            <p class="muted">Dùng để tra cứu nhanh bảng giá, copy tư vấn và chọn sản phẩm khi tạo đơn.</p>
+            <div id="pricebookCards" class="pricebook"></div>
+          </div>
+        </section>
+
+        <section id="tab-benefits" class="tab">
+          <div class="grid two">
+            <div class="panel form-panel">
+              <h3>Ghi nhận phúc lợi CTV</h3>
+              <p class="muted">Cơm Trưa Đồng Hành 10K: tối đa 8 lần/tháng/CTV.</p>
+              <div class="form-grid one">
+                <label>CTV<select id="benefitUser"></select></label>
+                <label>Tháng<input id="benefitMonth" type="month"></label>
+                <label>Ghi chú<textarea id="benefitNotes"></textarea></label>
+              </div>
+              <button class="primary" onclick="recordBenefit()">Ghi nhận 1 lượt</button>
+              <div id="benefitMsg" class="msg"></div>
+            </div>
+            <div class="panel"><h3>Lịch sử phúc lợi</h3><div id="benefitsTable"></div></div>
+          </div>
+        </section>
+      </main>
+    </section>
+  </div>
+
+  <?!= include('Client'); ?>
+</body>
+</html>
